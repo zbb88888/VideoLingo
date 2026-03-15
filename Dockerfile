@@ -1,23 +1,20 @@
 ARG CUDA_VERSION=12.4.1
-FROM nvidia/cuda:${CUDA_VERSION}-devel-ubuntu20.04
+FROM nvidia/cuda:${CUDA_VERSION}-devel-ubuntu22.04
 
 # Set environment variables
 ENV DEBIAN_FRONTEND=noninteractive
 ARG PYTHON_VERSION=3.10
 
-# Change software sources and install basic tools and system dependencies
 RUN sed -i 's/archive.ubuntu.com/mirrors.aliyun.com/g' /etc/apt/sources.list && \
     sed -i 's/security.ubuntu.com/mirrors.aliyun.com/g' /etc/apt/sources.list && \
     apt-get update && apt-get install -y --no-install-recommends \
-    software-properties-common git curl sudo ffmpeg fonts-noto wget \
-    && add-apt-repository ppa:deadsnakes/ppa \
-    && apt-get update -y \
-    && apt-get install -y python${PYTHON_VERSION} python${PYTHON_VERSION}-dev python${PYTHON_VERSION}-venv \
+    software-properties-common git curl sudo ffmpeg fonts-noto wget ca-certificates \
+    # 3. 直接安装，无需添加 PPA
+    python${PYTHON_VERSION} python${PYTHON_VERSION}-dev python${PYTHON_VERSION}-venv python3-pip \
     && update-alternatives --install /usr/bin/python3 python3 /usr/bin/python${PYTHON_VERSION} 1 \
     && update-alternatives --set python3 /usr/bin/python${PYTHON_VERSION} \
-    && ln -sf /usr/bin/python${PYTHON_VERSION}-config /usr/bin/python3-config \
-    && curl -sS https://bootstrap.pypa.io/get-pip.py | python${PYTHON_VERSION} \
-    && python3 --version && python3 -m pip --version
+    # 4. 22.04 下可以直接使用内置 pip 或通过 get-pip.py
+    && curl -sS https://bootstrap.pypa.io/get-pip.py | python${PYTHON_VERSION}
 
 # Clean apt cache
 RUN apt-get clean && rm -rf /var/lib/apt/lists/*
@@ -25,22 +22,21 @@ RUN apt-get clean && rm -rf /var/lib/apt/lists/*
 # Workaround for CUDA compatibility issues
 RUN ldconfig /usr/local/cuda-$(echo $CUDA_VERSION | cut -d. -f1,2)/compat/
 
-# Set working directory and clone repository
+# Set working directory
 WORKDIR /app
-RUN git clone https://github.com/Huanshere/VideoLingo.git .
 
 # Install PyTorch and torchaudio
 RUN pip install torch==2.0.0 torchaudio==2.0.0 --index-url https://download.pytorch.org/whl/cu118
-
-# Clean up unnecessary files
-RUN rm -rf .git
 
 # Upgrade pip and install basic dependencies
 RUN pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
 
 # Install dependencies
 COPY requirements.txt .
-RUN pip install -e .
+RUN pip install --ignore-installed -r ./requirements.txt
+
+# Copy local project files into image
+COPY . .
 
 # Set CUDA-related environment variables
 ENV CUDA_HOME=/usr/local/cuda
